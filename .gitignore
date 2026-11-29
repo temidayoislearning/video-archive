@@ -1,7 +1,5 @@
 __pycache__/
-*.py[cod]
+*.pyc
 .venv/
-.env
-.env.*
-archive-data/
-*.sqlite3*
+data/
+*.log

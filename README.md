@@ -1,125 +1,106 @@
-# Video Archive
+# Video Index
 
-A single-server application that copies a video collection to server storage,
-indexes embedded creation dates and spoken audio, and makes the recordings
-searchable from a browser.
+This app indexes a library of video files and lets you search them in a web dashboard.
 
-## Install and run
+* **Code-name database:** each file gets a code name, which is the filename by default (`C0001.MP4` → `C0001`). You can give each code name a description and any extra fields you like, such as project, location or people. You enter these in the dashboard or import them from a CSV.
+* **Creation dates:** the app reads the recording date embedded in the file (QuickTime/MP4 `creation_time`, the Apple `creationdate` tag, stream tags). If the file has none, it checks Sony/Canon XML sidecars (`C0001M01.XML`). If that fails too, it uses the file's modified time, and the dashboard says so.
+* **Transcripts:** speech is transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and saved with timestamps. Search covers every spoken word, and clicking a transcript line jumps the video player to that moment.
+* **Dashboard:** search covers code names, descriptions, metadata and transcripts. You can filter by date range, see thumbnails, play videos in the browser, copy a file's location on the server, edit descriptions and export everything to CSV.
 
-Use Python 3.10+ with SQLite FTS5 and install FFmpeg so both `ffmpeg` and
-`ffprobe` are on PATH. On Windows, use PowerShell in this project folder.
-On macOS or Linux, use `python3` if your system uses that name.
+## Workflow
 
-```text
-python -m venv .venv
+1. Copy the footage off the SD card onto the server, for example into `/srv/videos/2025-06-14_harbor/`. Don't run the app from the card itself.
+2. Run the scanner once over the folder. It reads each file a single time. Later runs skip files that haven't changed, so you can run it again after every new card.
+3. Open the dashboard and search.
+
+## Install (Linux server)
+
+```bash
+sudo apt install ffmpeg python3-venv        # ffmpeg/ffprobe are required
+cd /opt/video-index                         # wherever you put this folder
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell
-or `source .venv/bin/activate` in a POSIX shell, then run:
+## Scan
 
-```text
-python -m pip install -r requirements.txt
-python archive.py serve
+```bash
+python -m videoindex.scan /srv/videos
 ```
 
-Open http://127.0.0.1:8000. In a second terminal with the same environment
-activated, import your existing video folder or SD card:
+Useful options:
 
-```text
-python archive.py import "E:\DCIM"
+| Option | Meaning |
+|---|---|
+| `--model small` | Whisper model size: `tiny`/`base` are fast, `small` (the default) is a good balance, `medium`/`large-v3` are the most accurate and slowest |
+| `--device cuda` | Use an NVIDIA GPU (much faster). The default `auto` picks one if available |
+| `--language en` | Skip language detection |
+| `--no-transcribe` | Read metadata and dates only (fast). Running again later without this flag adds the transcripts |
+| `--codename-regex '([A-Z]\d{4})'` | Take the code name from part of the filename instead of the whole name |
+| `--force` | Re-process every file |
+| `--db path/to/videos.db` | Database location (default `./data/videos.db`; the `VIDEO_INDEX_DB` env var also works) |
+
+The first run downloads the Whisper model (about 0.5 GB for `small`). On a CPU, `small` transcribes at roughly real time or faster, so a big backlog can take hours. A good approach is to run `--no-transcribe` first so the dashboard is usable straight away, then start a full scan overnight.
+
+To keep the index current automatically, add a cron job:
+
+```
+0 2 * * *  cd /opt/video-index && .venv/bin/python -m videoindex.scan /srv/videos >> scan.log 2>&1
 ```
 
-Use the actual path to your source folder. You can also copy files directly
-into `archive-data/videos` and run `python archive.py scan` afterwards.
-Run both terminals from the same working directory or set `ARCHIVE_DATA`
-to the same absolute path in both. The original files and SQLite database
-are kept under that directory. The source folder can be removed once its
-files have copied.
+## Code names CSV
 
-The first full scan may spend time downloading the Whisper `base` model,
-then transcribes locally on CPU without sending audio to an API. To index
-dates and filenames immediately, add `--metadata-only` to the import.
-Run `python archive.py scan` later to transcribe pending videos or retry
-failures. To use a local model directory, pass `--model /path/to/model`
-to the import or scan command. Unchanged successful files are skipped.
+Import from the **Code names** page in the dashboard. The CSV needs a `code_name` column. A `description` column is optional, and every other column is saved as a searchable field:
 
-## Filenames, dates, and search
-
-- `ACT-021.mp4` becomes code name `ACT-021`, with a blank description.
-- `ACT-021 - Motor test.mp4` and `ACT-021__Motor test.mp4` become code
-  name `ACT-021` and description `Motor test`.
-- The recording page lets you correct both fields. Edits survive rescans.
-  The original filename and its relative folder are visible on each recording.
-- The archive preserves the source folder structure. If a different file
-  already occupies the same relative path, rename the incoming file and retry.
-- The dashboard shows the embedded date and the tag it came from.
-  Dates are unknown when a supported tag is missing or unreadable.
-- Search matches substrings in code names, descriptions, and paths or a
-  phrase within a single transcript segment. Click a timestamp to seek
-  to the matching segment. The browser determines which formats can play
-  inline. The original remains downloadable for playback in a local player.
-
-## Run on a server
-
-Run the commands on the server and place `ARCHIVE_DATA` on persistent storage
-with room for the original videos and temporary audio during transcription.
-Waitress serves the application. For remote use, set a strong
-`ARCHIVE_PASSWORD` and expose the app through an HTTPS reverse proxy.
-The login username is `archive`. Preserve the public Host header and set
-the forwarded protocol to HTTPS. Run Waitress on loopback behind the proxy.
-For a proxy that terminates HTTPS, set `ARCHIVE_PUBLIC_ORIGIN` to the
-public origin (for example, `https://archive.example.org`) so dashboard
-edits can validate their origin. Back up both the videos and database
-using a consistent snapshot or while the application and scan are stopped.
-
-## Deploy the dashboard with Docker
-
-If you see `{% extends "base.html" %}` or `{{ row.code }}` in your browser,
-the host is serving a template file directly. The dashboard's entry point
-is the Python server. Open the server's root URL (`/`) instead of
-`templates/index.html`. If your deployment uses Cloudflare Pages as a
-static host, run the Python app on a server and point Cloudflare Tunnel
-to that server.
-
-1. On the machine that will run the archive, clone this repository and
-   create a local `.env` file alongside `compose.yaml` with a strong
-   `ARCHIVE_PASSWORD`. When using a public hostname behind a reverse proxy,
-   also set `ARCHIVE_PUBLIC_ORIGIN` to the exact HTTPS origin, without
-   a trailing slash.
-2. Run `docker compose up -d --build`. Visit http://127.0.0.1:8000 on
-   that machine and sign in as `archive` with the password you set.
-3. With `cloudflared` running on the same host, point your existing
-   Cloudflare Tunnel hostname to `http://127.0.0.1:8000`. Keep your
-   Cloudflare Access policy in place if the archive is private.
-
-The Docker volume keeps the originals, index, and Whisper model cache
-across restarts and rebuilds. For a fresh archive, copy the contents of
-your video folder into the container and scan them:
-
-```text
-docker compose cp ./videos/. archive:/data/videos/
-docker compose exec archive python archive.py scan
+```csv
+code_name,description,project,location
+C0001,Harbor at sunrise (drone),Coastline doc,Port Gull
+C0002,Mayor interview,Coastline doc,City Hall
 ```
 
-Use a fresh folder or unique filenames when copying to a populated archive
-to avoid overwriting an original. If you already have an indexed archive on
-the host, keep using its existing server and data directory, or migrate both
-its videos and SQLite catalog together before switching to Docker.
+The description belongs to the code name, not to one file. If two files share a code name, for example a clip and its proxy, they share the description.
 
-## Serve the archive at the existing workers.dev address
+## Run the dashboard
 
-The repository's Wrangler configuration runs a Worker that forwards requests
-to the Python server. It deploys no static assets, so Cloudflare cannot serve
-the Flask templates directly.
+```bash
+VIDEO_INDEX_USER=team VIDEO_INDEX_PASSWORD='choose-one' \
+  python -m videoindex.app --port 8000
+```
 
-1. Run the Python server using the instructions above, with `ARCHIVE_PASSWORD`
-   set. Set its `ARCHIVE_PUBLIC_ORIGIN` to your public Worker URL, without a
-   trailing slash, so editing recording details works through the Worker.
-2. Give the Python server an HTTPS address reachable by Cloudflare, for example
-   using a named Cloudflare Tunnel on a separate hostname. With this proxy
-   configuration the origin must accept the app's HTTP Basic login directly.
-3. In the existing Worker settings, add `ARCHIVE_BACKEND` as a variable with
-   the Python server's HTTPS origin (no path). Use `npx wrangler deploy`
-   from the repository root, or set that as the deploy command in Workers
-   Builds. Remove any previous static-assets deploy flags. The Worker shows a
-   server connection message until you configure its backend.
+Then open `http://<server>:8000`. Login is turned off unless both variables are set, and it should always be on if the server is reachable beyond your own network. Put it behind HTTPS (nginx/Caddy) if it's exposed to the internet.
+
+Example systemd unit (`/etc/systemd/system/video-index.service`):
+
+```ini
+[Unit]
+Description=Video Index dashboard
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/video-index
+Environment=VIDEO_INDEX_USER=team
+Environment=VIDEO_INDEX_PASSWORD=choose-one
+ExecStart=/opt/video-index/.venv/bin/python -m videoindex.app --port 8000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## Search tips
+
+* Words are matched as prefixes and combined with AND: `harbor dro` finds "harbor … drone".
+* Use `"quotes"` for an exact phrase: `"new bridge"`.
+* Results are sorted by best match. A snippet shows where the hit is, and opening the video highlights the matching transcript lines.
+* **Show → without description** lists the files that still need a description.
+* **Show → missing from disk** lists files that were indexed but have since been moved or deleted.
+
+## Files
+
+```
+videoindex/db.py      SQLite schema, full-text index (FTS5), CSV import
+videoindex/scan.py    scanner: ffprobe metadata, creation date, thumbnail, transcript
+videoindex/app.py     Flask dashboard
+data/videos.db        the database (created on first run)
+data/thumbs/          thumbnails
+```
