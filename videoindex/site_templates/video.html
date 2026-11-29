@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ v.code_name }} · {{ title }}</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="../">{{ title }}</a></header>
+<main data-pagefind-body>
+  {#- search filters and sort keys (not displayed) -#}
+  {% if v.creation_date %}<span hidden data-pagefind-filter="month:{{ v.creation_date[:7] }}"></span>{% endif %}
+  {% for s in status %}<span hidden data-pagefind-filter="status:{{ s }}"></span>{% endfor %}
+  <span hidden data-pagefind-sort="date:{{ v.creation_date or '' }}"></span>
+  <span hidden data-pagefind-sort="code:{{ v.code_name|lower }}"></span>
+  <span hidden data-pagefind-sort="duration:{{ '%09d' % ((v.duration_sec or 0) * 1000)|int }}"></span>
+
+  <p data-pagefind-ignore><a href="../" id="back">← Back to search</a></p>
+  <h1 data-pagefind-weight="10">{{ v.code_name }}
+    {% if v.missing %}<span class="badge warn" data-pagefind-ignore>not found at last scan</span>{% endif %}</h1>
+  <span hidden data-pagefind-weight="4">{{ v.filename }}</span>
+  <p class="lead" data-pagefind-weight="6">{{ v.description }}{% if not v.description %}<span class="muted" data-pagefind-ignore>No description yet</span>{% endif %}</p>
+
+  <div class="detail">
+    <section>
+      {% if v.video_url %}
+        <video id="player" controls preload="metadata" src="{{ v.video_url }}"
+               {% if v.thumb %}poster="../thumbs/{{ v.slug }}.jpg"{% endif %}></video>
+      {% elif v.thumb %}
+        <img class="still" src="../thumbs/{{ v.slug }}.jpg" alt="Frame from {{ v.code_name }}" data-pagefind-ignore>
+      {% endif %}
+
+      <div class="card locate" data-pagefind-ignore>
+        <h2>Where to find it</h2>
+        {% if location_label %}<div class="muted small">{{ location_label }}</div>{% endif %}
+        <code id="loc">{{ v.location }}</code>
+        <button type="button" class="link" data-copy="{{ v.location }}">Copy</button>
+      </div>
+
+      <h2 data-pagefind-ignore>Transcript</h2>
+      {% if segs %}
+        <input type="search" id="tfilter" placeholder="Find in transcript…" data-pagefind-ignore>
+        <ol class="transcript" id="transcript">
+        {% for s in segs %}
+          <li data-t="{{ s.start }}"><span class="ts" data-pagefind-ignore>{{ s.start|duration }}</span> <span class="tx">{{ s.text }}</span></li>
+        {% endfor %}
+        </ol>
+      {% elif not v.has_audio %}
+        <p class="muted">This file has no audio track.</p>
+      {% else %}
+        <p class="muted">Not transcribed yet.</p>
+      {% endif %}
+    </section>
+
+    <aside>
+      {% if v.meta %}
+      <div class="card">
+        <h2 data-pagefind-ignore>Notes</h2>
+        <div class="notes" data-pagefind-weight="3">
+          {% for k, val in v.meta.items() %}<p><span class="muted">{{ k }}:</span> {{ val }}</p>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      <div class="card" data-pagefind-ignore>
+        <h2>Details</h2>
+        <dl>
+          <dt>File</dt><dd>{{ v.filename }}</dd>
+          <dt>Recorded</dt><dd>{{ v.creation_date|date }}<br><span class="small muted">{{ v.creation_source }}</span></dd>
+          <dt>Duration</dt><dd>{{ v.duration_sec|duration }}</dd>
+          <dt>Resolution</dt><dd>{{ v.width or '?' }}×{{ v.height or '?' }} {{ v.video_codec or '' }}</dd>
+          <dt>Size</dt><dd>{{ v.size_bytes|size }}</dd>
+          {% if v.transcript_lang %}<dt>Language</dt><dd>{{ v.transcript_lang }}</dd>{% endif %}
+        </dl>
+      </div>
+      {% if siblings %}
+      <div class="card" data-pagefind-ignore>
+        <h2>Same code name</h2>
+        <ul>{% for s in siblings %}<li><a href="{{ s.slug }}.html">{{ s.filename }}</a> <span class="muted small">{{ s.location }}</span></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+</main>
+<script src="../video.js"></script>
+</body>
+</html>

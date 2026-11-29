@@ -1,117 +1,122 @@
 # Video Index
 
-This app indexes a library of video files and lets you search them in a web dashboard.
+A searchable website for a video library. It runs entirely on Cloudflare as a static site, so no server has to stay running.
 
-* **Code-name database:** each file gets a code name, which is the filename by default (`C0001.MP4` → `C0001`). You can give each code name a description and any extra fields you like, such as project, location or people. You enter these in the dashboard or import them from a CSV.
-* **Creation dates:** the app reads the recording date embedded in the file (QuickTime/MP4 `creation_time`, the Apple `creationdate` tag, stream tags). If the file has none, it checks Sony/Canon XML sidecars (`C0001M01.XML`). If that fails too, it uses the file's modified time, and the dashboard says so.
-* **Transcripts:** speech is transcribed with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and saved with timestamps. Search covers every spoken word, and clicking a transcript line jumps the video player to that moment.
-* **Dashboard:** search covers code names, descriptions, metadata and transcripts. You can filter by date range, see thumbnails, play videos in the browser, copy a file's location on the server, edit descriptions and export everything to CSV.
+On the site you can:
 
-## Workflow
+* search code names, descriptions, notes and **every spoken word** (transcripts are made automatically)
+* filter by recording date, sort by date, code name or length
+* open a video's page to see a thumbnail, its full transcript with timestamps, its recording date, and **where the file is stored**
 
-1. Copy the footage off the SD card onto the server, for example into `/srv/videos/2025-06-14_harbor/`. Don't run the app from the card itself.
-2. Run the scanner once over the folder. It reads each file a single time. Later runs skip files that haven't changed, so you can run it again after every new card.
-3. Open the dashboard and search.
+The slow work (reading dates, transcribing speech) happens once, on your computer. The result is a folder of web files (`site/`) that Cloudflare publishes.
 
-## Install (Linux server)
+```
+footage folder ──scan──▶ data/videos.db ──export──▶ site/ ──git push──▶ Cloudflare website
+```
+
+## One-time setup (on the computer that has the footage)
+
+1. Install **Python 3.10+** and **FFmpeg**. You need both `ffmpeg` and `ffprobe`:
+   * Windows: `winget install Python.Python.3.12 Gyan.FFmpeg`
+   * Mac: `brew install python ffmpeg`
+   * Linux: `sudo apt install python3-venv ffmpeg`
+2. Clone this repository, open a terminal in its folder and run:
+   ```bash
+   python -m venv .venv
+   .venv\Scripts\activate          # Windows (PowerShell)
+   source .venv/bin/activate       # Mac / Linux
+   pip install -r requirements.txt
+   ```
+   Run the activate line again each time you open a new terminal.
+
+## Adding videos
+
+**1. Scan.** Point the scanner at the folder that holds the footage. Copy it off the SD cards first; don't scan the card itself.
 
 ```bash
-sudo apt install ffmpeg python3-venv        # ffmpeg/ffprobe are required
-cd /opt/video-index                         # wherever you put this folder
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
+python -m videoindex.scan "D:\Footage"
 ```
 
-## Scan
+The first run downloads the speech model (about 0.5 GB). Transcribing takes roughly as long as the footage on an ordinary computer, much less with an NVIDIA graphics card. Files that are already indexed are skipped, so after a new card you only pay for the new files. To get the site up quickly, run with `--no-transcribe` first and run again without it later.
+
+Other scan options: `--model base` (faster, less accurate) or `--model medium` (slower, more accurate); `--language en`; `--codename-regex '([A-Z]\d{4})'` to take the code name from part of the filename (by default the code name is the filename without its extension).
+
+**2. Describe (optional).** Every code name can have a description and any extra fields:
 
 ```bash
-python -m videoindex.scan /srv/videos
+python -m videoindex.codenames export codenames.csv
 ```
 
-Useful options:
-
-| Option | Meaning |
-|---|---|
-| `--model small` | Whisper model size: `tiny`/`base` are fast, `small` (the default) is a good balance, `medium`/`large-v3` are the most accurate and slowest |
-| `--device cuda` | Use an NVIDIA GPU (much faster). The default `auto` picks one if available |
-| `--language en` | Skip language detection |
-| `--no-transcribe` | Read metadata and dates only (fast). Running again later without this flag adds the transcripts |
-| `--codename-regex '([A-Z]\d{4})'` | Take the code name from part of the filename instead of the whole name |
-| `--force` | Re-process every file |
-| `--db path/to/videos.db` | Database location (default `./data/videos.db`; the `VIDEO_INDEX_DB` env var also works) |
-
-The first run downloads the Whisper model (about 0.5 GB for `small`). On a CPU, `small` transcribes at roughly real time or faster, so a big backlog can take hours. A good approach is to run `--no-transcribe` first so the dashboard is usable straight away, then start a full scan overnight.
-
-To keep the index current automatically, add a cron job:
-
-```
-0 2 * * *  cd /opt/video-index && .venv/bin/python -m videoindex.scan /srv/videos >> scan.log 2>&1
-```
-
-## Code names CSV
-
-Import from the **Code names** page in the dashboard. The CSV needs a `code_name` column. A `description` column is optional, and every other column is saved as a searchable field:
-
-```csv
-code_name,description,project,location
-C0001,Harbor at sunrise (drone),Coastline doc,Port Gull
-C0002,Mayor interview,Coastline doc,City Hall
-```
-
-The description belongs to the code name, not to one file. If two files share a code name, for example a clip and its proxy, they share the description.
-
-## Run the dashboard
+Open `codenames.csv` in Excel, Numbers or Google Sheets. Fill in `description`, and add columns such as `project`, `location` or `people`. Save it as CSV, then:
 
 ```bash
-VIDEO_INDEX_USER=team VIDEO_INDEX_PASSWORD='choose-one' \
-  python -m videoindex.app --port 8000
+python -m videoindex.codenames import codenames.csv
 ```
 
-Then open `http://<server>:8000`. Login is turned off unless both variables are set, and it should always be on if the server is reachable beyond your own network. Put it behind HTTPS (nginx/Caddy) if it's exposed to the internet.
+If you'd rather type descriptions on a web page, `python -m videoindex.app` opens an editor at http://localhost:8000 on your computer.
 
-Example systemd unit (`/etc/systemd/system/video-index.service`):
+**3. Export and preview.**
 
-```ini
-[Unit]
-Description=Video Index dashboard
-After=network.target
-
-[Service]
-WorkingDirectory=/opt/video-index
-Environment=VIDEO_INDEX_USER=team
-Environment=VIDEO_INDEX_PASSWORD=choose-one
-ExecStart=/opt/video-index/.venv/bin/python -m videoindex.app --port 8000
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
+```bash
+python -m videoindex.export --title "Coastline Footage" --media-root "D:\Footage" --location-label "Office NAS › Footage" --preview
 ```
 
-## Publishing through Cloudflare
+* `--media-root` is the footage folder. Locations are shown relative to it, e.g. `card03/C0001.MP4`, instead of your computer's full path.
+* `--location-label` tells visitors where that folder lives.
+* `--preview` opens the finished site at http://localhost:8000 so you can check it.
 
-Cloudflare Workers and Pages can't run this app, because it needs Python, ffmpeg, Whisper and access to the video files. The app runs on your server, and the small Worker in this repo (`worker.mjs`, configured by `wrangler.jsonc`) forwards every request to it. The Worker gives you a public `*.workers.dev` address, and video seeking, login and saving descriptions all work through it.
+These settings are remembered (in `data/export.json`), so next time `python -m videoindex.export` is enough.
 
-1. Run the dashboard on the server as described above, with `VIDEO_INDEX_USER` and `VIDEO_INDEX_PASSWORD` set. Every request reaches it through the Worker, so it relies on that login.
-2. Give the server an HTTPS address that Cloudflare can reach. The easiest way is a Cloudflare Tunnel: run `cloudflared` on the server and point a hostname such as `videos-origin.example.com` at `http://127.0.0.1:8000`.
-3. In the Cloudflare dashboard, go to Workers & Pages → video-archive → Settings → Variables. Add `ARCHIVE_BACKEND` set to that HTTPS address, with no path, e.g. `https://videos-origin.example.com`.
-4. The deploy command stays `npx wrangler deploy`. Until `ARCHIVE_BACKEND` is set, the Worker shows "Video Archive is waiting for its server connection."
+**4. Publish.**
 
-If you already use a Cloudflare Tunnel hostname, you can skip the Worker and send people straight to that hostname.
+```bash
+python -m videoindex.export --publish
+```
+
+This commits the `site/` folder and pushes it to GitHub. Cloudflare picks up the push and redeploys within a minute or two. You can also commit and push `site/` yourself.
+
+## Privacy: read this before publishing real footage
+
+* **The GitHub repository.** `site/` is committed to it, transcripts included. If the repository is public, anyone can read them there. Make it private on GitHub (Settings → General → Danger Zone → Change visibility). Cloudflare keeps deploying from a private repository.
+* **The website.** By default, anyone with the link can open it. To require a login, turn on **Cloudflare Access** for the Worker (Workers & Pages → video-archive → Settings → Domains & Routes → enable Access on `workers.dev`) and allow your team's email addresses. Access is free for up to 50 users.
+* The site tells search engines not to index it (`robots.txt` and `noindex` tags), but that doesn't stop a person who has the link.
+
+## Playing videos on the site (optional)
+
+By default the site shows each video's thumbnail and where the file is stored, without playback. Cloudflare can't serve files over 25 MB from the site itself, and most videos are larger. To add playback:
+
+1. Create a **Cloudflare R2** bucket and turn on its public URL. R2 is free up to 10 GB, then about $0.015 per GB per month, with no download fees.
+2. Upload the footage folder to it, keeping the same folder structure. Tools that can do this include `rclone`, the Cloudflare dashboard and Cyberduck.
+3. Export with `--video-base-url https://pub-xxxx.r2.dev` (your bucket's public URL).
+
+Video pages then show a player, and clicking a transcript line jumps to that moment. A public R2 URL can be opened by anyone who has it, so keep that in mind for private footage.
 
 ## Search tips
 
-* Words are matched as prefixes and combined with AND: `harbor dro` finds "harbor … drone".
+* Words are matched by their start: `harb` finds "harbor".
 * Use `"quotes"` for an exact phrase: `"new bridge"`.
-* Results are sorted by best match. A snippet shows where the hit is, and opening the video highlights the matching transcript lines.
-* **Show → without description** lists the files that still need a description.
-* **Show → missing from disk** lists files that were indexed but have since been moved or deleted.
+* Opening a video from a search highlights the matching transcript lines.
+* **Show → without description** lists videos that still need describing.
+* **Show → not found at last scan** lists files that were moved or deleted since they were indexed.
+
+## Scaling
+
+Tested with 2,000 videos: the export takes a few seconds, and a search downloads under 250 KB and answers in about 0.2 s. The search index is split into small pieces (by [Pagefind](https://pagefind.app)), so search speed barely changes as the library grows.
+
+The site uses about 3 files per video, and Cloudflare's free plan allows 20,000 files per site. That's roughly **6,000 videos** on the free plan, or about 30,000 on Workers Paid ($5/month, 100,000 files). The export warns you when you get close.
 
 ## Files
 
 ```
-videoindex/db.py      SQLite schema, full-text index (FTS5), CSV import
-videoindex/scan.py    scanner: ffprobe metadata, creation date, thumbnail, transcript
-videoindex/app.py     Flask dashboard
-data/videos.db        the database (created on first run)
-data/thumbs/          thumbnails
+videoindex/scan.py         scanner: metadata, creation dates, thumbnails, transcripts
+videoindex/codenames.py    code-name descriptions ⇄ CSV
+videoindex/export.py       builds the static site
+videoindex/site_templates/ the website's pages, script and styles
+videoindex/app.py          optional local editor (Flask)
+videoindex/db.py           database (SQLite + full-text search)
+site/                      the generated website (committed; Cloudflare serves this)
+data/                      database, thumbnails, export settings (not committed; back it up)
+wrangler.jsonc             tells Cloudflare to serve site/
 ```
+
+Back up `data/`. It holds the transcripts and descriptions. If it's lost, the scan can rebuild everything except the descriptions, and those are easy to keep safe as a CSV export.

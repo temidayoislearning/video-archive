@@ -131,6 +131,7 @@ def upsert_codename(conn, code_name, description=None, metadata=None):
         meta = json.loads(existing["metadata"] or "{}")
         if metadata:
             meta.update(metadata)
+        meta = {k: v for k, v in meta.items() if v != ""}
         conn.execute(
             "UPDATE codenames SET description = ?, metadata = ? WHERE code_name = ?",
             (desc, json.dumps(meta), code_name),
@@ -138,12 +139,12 @@ def upsert_codename(conn, code_name, description=None, metadata=None):
     else:
         conn.execute(
             "INSERT INTO codenames(code_name, description, metadata) VALUES (?,?,?)",
-            (code_name, description or "", json.dumps(metadata or {})),
+            (code_name, description or "", json.dumps({k: v for k, v in (metadata or {}).items() if v != ""})),
         )
     reindex_code_name(conn, code_name)
 
 
-def import_codenames_csv(conn, fileobj):
+def import_codenames_csv(conn, fileobj, ignore=()):
     """Import a CSV with a `code_name` column, optional `description`,
     and any other columns (kept as searchable metadata). Returns row count."""
     import csv
@@ -161,8 +162,9 @@ def import_codenames_csv(conn, fileobj):
         code = (row.get(key) or "").strip()
         if not code:
             continue
+        # Empty cells are kept as "" so they clear that field (see upsert_codename).
         meta = {k.strip(): (v or "").strip() for k, v in row.items()
-                if k not in (key, desc_key) and k and (v or "").strip()}
+                if k not in (key, desc_key) and k and k.strip() not in ignore}
         upsert_codename(conn, code, (row.get(desc_key) or "").strip() if desc_key else None, meta)
         n += 1
     conn.commit()
