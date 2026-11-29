@@ -87,6 +87,17 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
+## Publishing through Cloudflare
+
+Cloudflare Workers and Pages can't run this app, because it needs Python, ffmpeg, Whisper and access to the video files. The app runs on your server, and the small Worker in this repo (`worker.mjs`, configured by `wrangler.jsonc`) forwards every request to it. The Worker gives you a public `*.workers.dev` address, and video seeking, login and saving descriptions all work through it.
+
+1. Run the dashboard on the server as described above, with `VIDEO_INDEX_USER` and `VIDEO_INDEX_PASSWORD` set. Every request reaches it through the Worker, so it relies on that login.
+2. Give the server an HTTPS address that Cloudflare can reach. The easiest way is a Cloudflare Tunnel: run `cloudflared` on the server and point a hostname such as `videos-origin.example.com` at `http://127.0.0.1:8000`.
+3. In the Cloudflare dashboard, go to Workers & Pages → video-archive → Settings → Variables. Add `ARCHIVE_BACKEND` set to that HTTPS address, with no path, e.g. `https://videos-origin.example.com`.
+4. The deploy command stays `npx wrangler deploy`. Until `ARCHIVE_BACKEND` is set, the Worker shows "Video Archive is waiting for its server connection."
+
+If you already use a Cloudflare Tunnel hostname, you can skip the Worker and send people straight to that hostname.
+
 ## Search tips
 
 * Words are matched as prefixes and combined with AND: `harbor dro` finds "harbor … drone".
