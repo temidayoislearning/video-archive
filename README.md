@@ -25,9 +25,14 @@ cp .env.example .env        # then set VA_PASSWORD in .env
 docker compose up -d
 ```
 
-Open **http://localhost:8000**, or `http://<server-address>:8000` from another computer. Uploaded videos are stored in `./library`, and the database and thumbnails in `./data`.
+Open **http://localhost:8000** on that machine, or `http://<server-address>:8000` from another computer. Log in with `VA_USER` and `VA_PASSWORD` from `.env`.
 
-To index footage that's already on the machine, uncomment the `/footage` lines in `compose.yaml`.
+The folders next to `compose.yaml` hold everything:
+* `library/` holds videos uploaded through the browser.
+* `data/` holds the database, thumbnails and the downloaded speech model. Back this up.
+* `footage/` is offered on the Import page as a server folder to index in place. To use footage that's somewhere else (a NAS, for example), change `./footage` in `compose.yaml` to that path, e.g. `/mnt/nas/footage:/footage:ro`.
+
+To use a port other than 8000, change the **first** `8000` under `ports:` in `compose.yaml`. In Docker, `VA_PORT`, `VA_HOST` and the folder settings in `.env` are ignored. After changing `.env` or `compose.yaml`, run `docker compose up -d` again.
 
 ### Option B: Python (Windows, Mac or Linux)
 
@@ -61,7 +66,7 @@ To keep it running after you close the terminal, use Docker (Option A), a Linux 
 * *Index a folder on the server:* browse to a folder and click **Index this folder**. Files stay where they are. Running it again only processes new or changed files, and flags videos that have disappeared.
 * *Progress:* each video moves from waiting to reading to transcribing to done. It's searchable by name as soon as it's read, and by its words when the transcript is ready. You can close the page; the work carries on, and it resumes after a restart.
 
-**How long does transcription take?** With the default `small` model on an ordinary computer, roughly as long as the footage. It's several times faster with `base`, or with an NVIDIA graphics card (`VA_WHISPER_DEVICE=cuda`). The model (about 0.5 GB for `small`) downloads automatically the first time.
+**How long does transcription take?** With the default `small` model on an ordinary computer, roughly as long as the footage. `base` is several times faster but less accurate. The model (about 0.5 GB for `small`) downloads automatically the first time a video is transcribed, so the server needs internet access then. An NVIDIA graphics card speeds it up a lot, but only with the Python install (Option B) on a machine that has NVIDIA's CUDA 12 and cuDNN 9 libraries. Without them the app quietly uses the processor instead.
 
 **Search tips**
 * Words match by their start: `harb` finds "harbor". All words must match.
@@ -71,6 +76,32 @@ To keep it running after you close the terminal, use Docker (Option A), a Linux 
 **Code names page:** download the spreadsheet, fill in descriptions and any extra columns, save it as CSV and upload it. An empty cell clears that field.
 
 ---
+
+## What happens to each file
+
+| File | Result |
+|---|---|
+| MP4 / MOV / MKV / WebM (H.264, VP9, AV1) | Indexed, transcribed, plays in the browser |
+| ProRes, MXF, AVCHD (.MTS), HEVC on some browsers | Indexed and transcribed. If the browser can't play it, the page says so and offers **Download original** (open it in VLC) |
+| Video without sound | Indexed (date, thumbnail, details), no transcript |
+| Audio-only file in a video container | Indexed, transcribed, plays as audio |
+| Damaged or non-video file | Marked **failed** on the Import page with the reason; the rest of the queue carries on |
+| The same file uploaded twice | Recognised and not stored again |
+| Same name, different file | Saved as `name (1).mp4`; nothing is ever overwritten |
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `FFmpeg is not installed` when starting | Install FFmpeg (see step 1) and open a new terminal so it's on the PATH. |
+| Other computers can't open the page | Set `VA_HOST=0.0.0.0` in `.env` and restart, use the server's address (printed at startup), and allow the port through the server's firewall. Docker already listens on the network. |
+| The browser keeps asking for a password | Use exactly `VA_USER` / `VA_PASSWORD` from `.env`. Restart after changing them. |
+| Transcription jobs fail with a download or connection error | The server needs internet the first time, to download the speech model. After that it works offline. |
+| Transcripts are poor | Use a bigger model (`VA_WHISPER_MODEL=medium`), and set `VA_LANGUAGE` if all footage is in one language. |
+| Transcription is too slow | Use `VA_WHISPER_MODEL=base`, or `VA_TRANSCRIBE=0` to index dates and details only (turn it back on later and click **Index this folder** again to add transcripts). |
+| A server folder isn't offered on the Import page | Add it to `VA_SCAN_DIRS` in `.env` (Python) or mount it at `/footage` (Docker), then restart. |
+| A video says **missing from disk** | The file was moved or deleted since it was indexed. Index its new folder; remove the old entry under **More actions**. |
+| An upload stopped part-way | Choose the same file again; it continues from where it stopped. |
 
 ## Settings
 
@@ -82,7 +113,7 @@ All settings live in `.env`; `.env.example` explains each one. The main ones:
 | `VA_HOST`, `VA_PORT` | Who can connect, and on which port |
 | `VA_LIBRARY_DIR` | Where uploaded videos are saved (default `./library`) |
 | `VA_DATA_DIR` | Database, thumbnails and speech model (default `./data`) |
-| `VA_SCAN_DIRS` | Folders already on the server that can be indexed in place, separated by `;` |
+| `VA_SCAN_DIRS` | Folders already on the server that can be indexed in place, separated by `;` (Python install only) |
 | `VA_WHISPER_MODEL` | `tiny`, `base`, `small` (default), `medium`, `large-v3` |
 | `VA_TRANSCRIBE` | `0` turns transcription off |
 | `VA_CODENAME_REGEX` | Take the code name from part of the filename |

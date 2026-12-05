@@ -2,6 +2,20 @@
 // start at ?t=, add description fields, refresh when processing finishes.
 (() => {
   const player = document.getElementById('player');
+  // If the browser can't decode this file, show the download fallback instead.
+  if (player) {
+    const fail = () => {
+      player.remove();
+      document.getElementById('no-play').hidden = false;
+      const list = document.getElementById('transcript');
+      if (list) list.classList.remove('seekable');
+    };
+    player.addEventListener('error', fail);
+    player.addEventListener('loadedmetadata', () => {
+      // Some files "load" but have no decodable picture (e.g. ProRes in Chrome).
+      if (player.tagName === 'VIDEO' && player.videoWidth === 0) fail();
+    });
+  }
   const list = document.getElementById('transcript');
   const params = new URLSearchParams(location.search);
 
@@ -15,7 +29,7 @@
     if (player && list.classList.contains('seekable')) {
       list.addEventListener('click', e => {
         const li = e.target.closest('li');
-        if (li) { player.currentTime = +li.dataset.t; player.play(); }
+        if (li && player.isConnected) { player.currentTime = +li.dataset.t; player.play(); }
       });
       player.addEventListener('timeupdate', () => {
         const t = player.currentTime;

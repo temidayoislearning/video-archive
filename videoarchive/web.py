@@ -192,7 +192,7 @@ def create_app(cfg, worker=None):
             os.path.realpath(cfg.library_dir) + os.sep)
         return render_template("video.html", v=v, segs=segs, siblings=siblings, job=job,
                                metadata=json.loads(v["metadata"] or "{}"), in_library=in_library,
-                               q=request.args.get("q", ""), playable=_browser_playable(v))
+                               q=request.args.get("q", ""))
 
     @app.post("/video/<int:vid>/describe")
     def describe(vid):
@@ -466,12 +466,6 @@ def create_app(cfg, worker=None):
         return render_template("message.html", title="Something went wrong", message=e.description), 400
 
     return app
-
-
-def _browser_playable(v):
-    """Browsers play H.264/VP9/AV1 in MP4/MOV/WebM; ProRes, MXF, HEVC (outside Safari) etc. won't."""
-    ext = os.path.splitext(v["filename"])[1].lower()
-    return ext in (".mp4", ".m4v", ".mov", ".webm") and (v["video_codec"] or "h264") in ("h264", "vp8", "vp9", "av1", "hevc")
 
 
 def _stable_secret(cfg):

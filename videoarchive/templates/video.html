@@ -18,14 +18,18 @@
   <section>
     {% if v.missing %}
       <div class="card muted">This file wasn't at <code>{{ v.path }}</code> during the last scan.</div>
-    {% elif playable and v.width %}
+    {% else %}
+      {# Always try to play; if the browser can't decode it, video.js swaps in the fallback. #}
+      {% if v.width %}
       <video id="player" controls preload="metadata" src="{{ url_for('video_file', vid=v.id) }}"
              poster="{{ url_for('thumb', vid=v.id) }}"></video>
-    {% else %}
-      <div class="still-wrap">
-        <img class="still" src="{{ url_for('thumb', vid=v.id) }}" alt="" onerror="this.remove()">
-        <p class="muted small">{% if v.width %}Browsers can't play this format ({{ v.video_codec }}). Download it to watch.{% else %}Audio only.{% endif %}</p>
-        {% if not v.width and playable %}<audio id="player" controls preload="metadata" src="{{ url_for('video_file', vid=v.id) }}"></audio>{% endif %}
+      {% else %}
+      <audio id="player" controls preload="metadata" src="{{ url_for('video_file', vid=v.id) }}"></audio>
+      {% endif %}
+      <div class="still-wrap" id="no-play" hidden>
+        {% if v.width %}<img class="still" src="{{ url_for('thumb', vid=v.id) }}" alt="" onerror="this.remove()">{% endif %}
+        <p class="muted small">This browser can't play this format{% if v.video_codec %} ({{ v.video_codec }}){% endif %}.
+          <a href="{{ url_for('video_file', vid=v.id, download=1) }}">Download it</a> to watch it in a video player such as VLC.</p>
       </div>
     {% endif %}
 
@@ -33,7 +37,7 @@
       {% if segs %}<a class="small" href="{{ url_for('transcript_txt', vid=v.id) }}">Download .txt</a>{% endif %}</h2>
     {% if segs %}
       <input type="search" id="tfilter" placeholder="Find in transcript…" value="{{ q }}" aria-label="Find in transcript">
-      <ol class="transcript {{ 'seekable' if playable and not v.missing }}" id="transcript">
+      <ol class="transcript {{ 'seekable' if not v.missing }}" id="transcript">
       {% for s in segs %}
         <li data-t="{{ s.start }}"><span class="ts">{{ s.start|duration }}</span> <span class="tx">{{ s.text }}</span></li>
       {% endfor %}

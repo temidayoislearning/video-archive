@@ -34,13 +34,27 @@ class Transcriber:
         return self._model
 
     def transcribe(self, path, on_segment=None, should_stop=None):
-        """Yield-free API: returns ([(start, end, text)], language).
+        """Returns ([(start, end, text)], language).
         on_segment(end_seconds) is called as segments arrive (for progress);
         should_stop() is polled so a cancelled job stops early."""
-        model = self._load()
         audio = load_audio(path)
         if audio.size == 0:
             return [], None
+        try:
+            return self._run(audio, on_segment, should_stop)
+        except RuntimeError as e:
+            # With device "auto", a machine with an NVIDIA card but without the
+            # CUDA/cuDNN libraries fails here; carry on with the CPU instead.
+            if self.device == "auto" and any(k in str(e).lower() for k in ("cuda", "cudnn", "cublas")):
+                with self._lock:
+                    from faster_whisper import WhisperModel
+                    self.device = "cpu"
+                    self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+                return self._run(audio, on_segment, should_stop)
+            raise
+
+    def _run(self, audio, on_segment, should_stop):
+        model = self._load()
         segments, info = model.transcribe(audio, language=self.language, vad_filter=True, beam_size=5)
         out = []
         for s in segments:

@@ -4,28 +4,22 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "8000:8000"             # change the first 8000 to use another port
     env_file:
       - path: .env
         required: false
     environment:
-      # Inside the container these must stay as they are; change the folders on
-      # the left side of "volumes" below instead.
+      # Fixed inside the container (they override .env). To change the port
+      # people use, edit the left number under "ports"; to change folders,
+      # edit the left side of "volumes".
       VA_HOST: 0.0.0.0
+      VA_PORT: "8000"
       VA_DATA_DIR: /data
       VA_LIBRARY_DIR: /library
-      # VA_SCAN_DIRS: /footage
+      VA_SCAN_DIRS: /footage
     volumes:
       - ./data:/data            # database, thumbnails, speech model
       - ./library:/library      # uploaded videos
-      # Footage already on this machine, indexed in place (read-only):
-      # - /path/to/footage:/footage:ro
-    # NVIDIA graphics card (much faster transcription): uncomment, and set
-    # VA_WHISPER_DEVICE=cuda in .env. Needs the NVIDIA Container Toolkit.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
+      # Footage already on this machine, indexed in place (read-only).
+      # Replace ./footage with its real location, e.g. /mnt/nas/footage:
+      - ./footage:/footage:ro

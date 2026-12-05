@@ -36,7 +36,10 @@ def cmd_serve(cfg, args):
         print(f"  Scan folder:    {d}")
     print(f"  Data folder:    {cfg.data_dir}")
     print(f"  Transcription:  {'on, model ' + cfg.whisper_model if cfg.transcribe else 'off'}")
-    print(f"Open http://{'localhost' if local or host == '0.0.0.0' else host}:{port} in a browser.")
+    print(f"Open http://localhost:{port} in a browser on this computer.")
+    if not local:
+        print(f"From other computers use http://<this computer's address>:{port} "
+              f"(e.g. http://{_lan_address() or '192.168.1.20'}:{port}).")
     if not cfg.password:
         if local:
             print("  No password set: only this computer can open it (VA_HOST=127.0.0.1).")
@@ -49,6 +52,16 @@ def cmd_serve(cfg, args):
               max_request_body_size=128 * 1024 * 1024)
     except ImportError:
         app.run(host=host, port=port, threaded=True)
+
+
+def _lan_address():
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))   # no packet is sent
+            return sock.getsockname()[0]
+    except OSError:
+        return None
 
 
 def cmd_scan(cfg, args):

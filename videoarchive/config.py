@@ -14,7 +14,7 @@ def load_dotenv(path):
     Real environment variables win over the file."""
     if not os.path.exists(path):
         return
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:   # -sig: Notepad's BOM
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
