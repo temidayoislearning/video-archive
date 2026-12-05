@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}{{ v.code_name }} · Video Archive{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('index', q=q) if q else url_for('index') }}">← Back to search</a></p>
+<h1>{{ v.code_name }}
+  {% if v.missing %}<span class="badge warn">missing from disk</span>{% endif %}</h1>
+{% if v.description %}<p class="lead">{{ v.description }}</p>{% endif %}
+
+{% if job %}
+<div class="notice" id="job" data-job="{{ job.id }}">
+  Processing: <span id="job-stage">{{ job.stage or job.status }}</span>
+  <progress max="1" value="{{ job.progress }}"></progress>
+  <span class="muted small">The page refreshes when it's done.</span>
+</div>
+{% endif %}
+
+<div class="detail">
+  <section>
+    {% if v.missing %}
+      <div class="card muted">This file wasn't at <code>{{ v.path }}</code> during the last scan.</div>
+    {% elif playable and v.width %}
+      <video id="player" controls preload="metadata" src="{{ url_for('video_file', vid=v.id) }}"
+             poster="{{ url_for('thumb', vid=v.id) }}"></video>
+    {% else %}
+      <div class="still-wrap">
+        <img class="still" src="{{ url_for('thumb', vid=v.id) }}" alt="" onerror="this.remove()">
+        <p class="muted small">{% if v.width %}Browsers can't play this format ({{ v.video_codec }}). Download it to watch.{% else %}Audio only.{% endif %}</p>
+        {% if not v.width and playable %}<audio id="player" controls preload="metadata" src="{{ url_for('video_file', vid=v.id) }}"></audio>{% endif %}
+      </div>
+    {% endif %}
+
+    <h2>Transcript
+      {% if segs %}<a class="small" href="{{ url_for('transcript_txt', vid=v.id) }}">Download .txt</a>{% endif %}</h2>
+    {% if segs %}
+      <input type="search" id="tfilter" placeholder="Find in transcript…" value="{{ q }}" aria-label="Find in transcript">
+      <ol class="transcript {{ 'seekable' if playable and not v.missing }}" id="transcript">
+      {% for s in segs %}
+        <li data-t="{{ s.start }}"><span class="ts">{{ s.start|duration }}</span> <span class="tx">{{ s.text }}</span></li>
+      {% endfor %}
+      </ol>
+    {% elif not v.has_audio %}
+      <p class="muted">This file has no sound.</p>
+    {% elif v.transcribed_at %}
+      <p class="muted">No speech was found in this video.</p>
+    {% elif job %}
+      <p class="muted">Being transcribed now.</p>
+    {% elif not cfg.transcribe %}
+      <p class="muted">Transcription is turned off on this server.</p>
+    {% else %}
+      <p class="muted">Not transcribed yet.</p>
+    {% endif %}
+  </section>
+
+  <aside>
+    <form method="post" action="{{ url_for('describe', vid=v.id) }}" class="card">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>Description</h2>
+      <label>Code name <input name="code_name" value="{{ v.code_name }}" required></label>
+      <label>Description <textarea name="description" rows="3">{{ v.description }}</textarea></label>
+      <div class="fields-head small muted">Other fields (project, location, people…)</div>
+      <div id="meta">
+        {% for k, val in metadata.items() %}
+        <div class="kv"><input name="meta_key" value="{{ k }}" aria-label="Field name"><input name="meta_val" value="{{ val }}" aria-label="Value"></div>
+        {% endfor %}
+        <div class="kv"><input name="meta_key" placeholder="field" aria-label="Field name"><input name="meta_val" placeholder="value" aria-label="Value"></div>
+      </div>
+      <button type="button" class="link" id="add-field">+ Add field</button>
+      <div><button>Save</button></div>
+      {% if siblings %}<p class="small muted">Shared by every file with code name {{ v.code_name }} ({{ siblings|length + 1 }} files).</p>{% endif %}
+    </form>
+
+    <div class="card">
+      <h2>Where it is</h2>
+      <code class="block">{{ v.path }}</code>
+      <button type="button" class="link" data-copy="{{ v.path }}">Copy location</button>
+      {% if not v.missing %}· <a class="small" href="{{ url_for('video_file', vid=v.id, download=1) }}">Download original</a>{% endif %}
+      <dl>
+        <dt>Recorded</dt><dd>{{ v.creation_date|date }}<br><span class="small muted">{{ v.creation_source }}</span></dd>
+        <dt>Length</dt><dd>{{ v.duration_sec|duration }}</dd>
+        {% if v.width %}<dt>Picture</dt><dd>{{ v.width }}×{{ v.height }} {{ v.video_codec or '' }}</dd>{% endif %}
+        <dt>Size</dt><dd>{{ v.size_bytes|size }}</dd>
+        {% if v.transcript_lang %}<dt>Language</dt><dd>{{ v.transcript_lang }}</dd>{% endif %}
+        <dt>Added</dt><dd>{{ v.added_at|date }}</dd>
+      </dl>
+      {% if siblings %}
+      <h3>Same code name</h3>
+      <ul class="plain">{% for s in siblings %}<li><a href="{{ url_for('video', vid=s.id) }}">{{ s.filename }}</a></li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+
+    <details class="card">
+      <summary>More actions</summary>
+      {% if v.has_audio and not job %}
+      <form method="post" action="{{ url_for('retranscribe', vid=v.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="secondary">{{ 'Transcribe again' if v.transcribed_at else 'Transcribe now' }}</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('remove', vid=v.id) }}"
+            onsubmit="return confirm(this.delete_file && this.delete_file.checked ? 'Delete this video file from the server for good?' : 'Remove this video from the archive? The file itself stays where it is.')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if in_library and not v.missing %}
+        <label class="check"><input type="checkbox" name="delete_file" value="1"> Also delete the file from the server</label>
+        {% endif %}
+        <button class="danger">Remove from archive</button>
+      </form>
+    </details>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='video.js') }}"></script>{% endblock %}

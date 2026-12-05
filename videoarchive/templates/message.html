@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Video Archive{% endblock %}
+{% block body %}
+<div class="empty"><h2>{{ title }}</h2><p>{{ message }}</p><p><a href="{{ url_for('index') }}">Back to search</a></p></div>
+{% endblock %}

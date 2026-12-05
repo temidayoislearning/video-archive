@@ -1,122 +1,152 @@
-# Video Index
+# Video Archive
 
-A searchable website for a video library. It runs entirely on Cloudflare as a static site, so no server has to stay running.
+A self-hosted web app for finding things in a video library. You run it on a server or any always-on computer, and your team uses it from a browser.
 
-On the site you can:
+* **Import:** upload videos or a whole SD card folder from your browser, or index a folder that's already on the server (a network drive, for example).
+* **Automatic processing:** every video is read once. The app finds its **recording date** (from the file, the camera's XML file, or the file's modified time as a last resort), makes a thumbnail, and **transcribes everything said** with Whisper.
+* **Search:** search code names, descriptions, custom fields and spoken words. Filter by recording date. Click a hit to jump straight to the moment it's said.
+* **Describe:** give each code name a description and fields such as project, location or people, either on the video's page or for many at once with a spreadsheet.
+* **Find the file:** each video shows exactly where it's stored on the server, and you can play or download it.
 
-* search code names, descriptions, notes and **every spoken word** (transcripts are made automatically)
-* filter by recording date, sort by date, code name or length
-* open a video's page to see a thumbnail, its full transcript with timestamps, its recording date, and **where the file is stored**
+Everything runs on your own machine: footage, transcripts and the speech model never leave it.
 
-The slow work (reading dates, transcribing speech) happens once, on your computer. The result is a folder of web files (`site/`) that Cloudflare publishes.
+---
 
+## Run it
+
+You need the server's terminal for setup only. After that, everything happens in the browser.
+
+### Option A: Docker (simplest on a server)
+
+```bash
+git clone https://github.com/temidayoislearning/video-archive.git
+cd video-archive
+cp .env.example .env        # then set VA_PASSWORD in .env
+docker compose up -d
 ```
-footage folder ──scan──▶ data/videos.db ──export──▶ site/ ──git push──▶ Cloudflare website
-```
 
-## One-time setup (on the computer that has the footage)
+Open **http://localhost:8000**, or `http://<server-address>:8000` from another computer. Uploaded videos are stored in `./library`, and the database and thumbnails in `./data`.
 
-1. Install **Python 3.10+** and **FFmpeg**. You need both `ffmpeg` and `ffprobe`:
+To index footage that's already on the machine, uncomment the `/footage` lines in `compose.yaml`.
+
+### Option B: Python (Windows, Mac or Linux)
+
+1. Install **Python 3.10+** and **FFmpeg**:
    * Windows: `winget install Python.Python.3.12 Gyan.FFmpeg`
    * Mac: `brew install python ffmpeg`
-   * Linux: `sudo apt install python3-venv ffmpeg`
-2. Clone this repository, open a terminal in its folder and run:
+   * Ubuntu/Debian: `sudo apt install python3-venv ffmpeg`
+2. In a terminal:
    ```bash
+   git clone https://github.com/temidayoislearning/video-archive.git
+   cd video-archive
    python -m venv .venv
-   .venv\Scripts\activate          # Windows (PowerShell)
-   source .venv/bin/activate       # Mac / Linux
+   .venv\Scripts\activate            # Windows
+   source .venv/bin/activate         # Mac / Linux
    pip install -r requirements.txt
+   copy .env.example .env            # Windows  (cp on Mac / Linux), then edit it
+   python -m videoarchive serve
    ```
-   Run the activate line again each time you open a new terminal.
+3. Open **http://localhost:8000**.
 
-## Adding videos
+By default only the computer running the app can open it. To let other computers on the network in, set `VA_HOST=0.0.0.0` **and a password** in `.env`.
 
-**1. Scan.** Point the scanner at the folder that holds the footage. Copy it off the SD cards first; don't scan the card itself.
+To keep it running after you close the terminal, use Docker (Option A), a Linux service (example below), or Task Scheduler on Windows.
+
+---
+
+## Using it
+
+**Import page**
+* *Upload from this computer:* drag in videos or a folder, or click **Choose a folder** and pick the SD card. Its folder structure is kept under the folder name you type. Uploads are sent in pieces: if the connection drops, the upload retries, and picking the same file again resumes it. Camera XML files are brought along automatically so the right recording dates are found.
+* *Index a folder on the server:* browse to a folder and click **Index this folder**. Files stay where they are. Running it again only processes new or changed files, and flags videos that have disappeared.
+* *Progress:* each video moves from waiting to reading to transcribing to done. It's searchable by name as soon as it's read, and by its words when the transcript is ready. You can close the page; the work carries on, and it resumes after a restart.
+
+**How long does transcription take?** With the default `small` model on an ordinary computer, roughly as long as the footage. It's several times faster with `base`, or with an NVIDIA graphics card (`VA_WHISPER_DEVICE=cuda`). The model (about 0.5 GB for `small`) downloads automatically the first time.
+
+**Search tips**
+* Words match by their start: `harb` finds "harbor". All words must match.
+* `"quotes"` match an exact phrase: `"new bridge"`.
+* **Show → without description** lists the videos that still need describing.
+
+**Code names page:** download the spreadsheet, fill in descriptions and any extra columns, save it as CSV and upload it. An empty cell clears that field.
+
+---
+
+## Settings
+
+All settings live in `.env`; `.env.example` explains each one. The main ones:
+
+| Setting | What it does |
+|---|---|
+| `VA_USER`, `VA_PASSWORD` | Require a login (strongly recommended on a network) |
+| `VA_HOST`, `VA_PORT` | Who can connect, and on which port |
+| `VA_LIBRARY_DIR` | Where uploaded videos are saved (default `./library`) |
+| `VA_DATA_DIR` | Database, thumbnails and speech model (default `./data`) |
+| `VA_SCAN_DIRS` | Folders already on the server that can be indexed in place, separated by `;` |
+| `VA_WHISPER_MODEL` | `tiny`, `base`, `small` (default), `medium`, `large-v3` |
+| `VA_TRANSCRIBE` | `0` turns transcription off |
+| `VA_CODENAME_REGEX` | Take the code name from part of the filename |
+
+Restart the app after changing `.env`.
+
+## Command line (optional)
 
 ```bash
-python -m videoindex.scan "D:\Footage"
+python -m videoarchive serve                  # start the app
+python -m videoarchive scan /path/to/footage  # index a folder without the web app
+python -m videoarchive codes export codes.csv # code names → spreadsheet
+python -m videoarchive codes import codes.csv # spreadsheet → code names
+python -m videoarchive reindex                # rebuild the search index
 ```
 
-The first run downloads the speech model (about 0.5 GB). Transcribing takes roughly as long as the footage on an ordinary computer, much less with an NVIDIA graphics card. Files that are already indexed are skipped, so after a new card you only pay for the new files. To get the site up quickly, run with `--no-transcribe` first and run again without it later.
+## Backups
 
-Other scan options: `--model base` (faster, less accurate) or `--model medium` (slower, more accurate); `--language en`; `--codename-regex '([A-Z]\d{4})'` to take the code name from part of the filename (by default the code name is the filename without its extension).
+Back up the **`data`** folder: it holds the database (transcripts, descriptions) and thumbnails. Also back up the **`library`** folder if you upload videos through the app. The database is a single SQLite file, `data/archive.db`.
 
-**2. Describe (optional).** Every code name can have a description and any extra fields:
+## Running as a Linux service
+
+`/etc/systemd/system/video-archive.service`:
+
+```ini
+[Unit]
+Description=Video Archive
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/video-archive
+ExecStart=/opt/video-archive/.venv/bin/python -m videoarchive serve
+Restart=on-failure
+User=videoarchive
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then run `sudo systemctl enable --now video-archive`.
+
+## Security notes
+
+* With `VA_PASSWORD` set, every page and file needs the login. Use HTTPS (a reverse proxy such as Caddy or nginx) if it's reachable from the internet, because the login is otherwise sent unencrypted.
+* The app only reads, streams and deletes files inside the library folder and the folders listed in `VA_SCAN_DIRS`. Deleting a file from disk is offered only for files in the library folder.
+
+## Development
 
 ```bash
-python -m videoindex.codenames export codenames.csv
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-Open `codenames.csv` in Excel, Numbers or Google Sheets. Fill in `description`, and add columns such as `project`, `location` or `people`. Save it as CSV, then:
-
-```bash
-python -m videoindex.codenames import codenames.csv
-```
-
-If you'd rather type descriptions on a web page, `python -m videoindex.app` opens an editor at http://localhost:8000 on your computer.
-
-**3. Export and preview.**
-
-```bash
-python -m videoindex.export --title "Coastline Footage" --media-root "D:\Footage" --location-label "Office NAS › Footage" --preview
-```
-
-* `--media-root` is the footage folder. Locations are shown relative to it, e.g. `card03/C0001.MP4`, instead of your computer's full path.
-* `--location-label` tells visitors where that folder lives.
-* `--preview` opens the finished site at http://localhost:8000 so you can check it.
-
-These settings are remembered (in `data/export.json`), so next time `python -m videoindex.export` is enough.
-
-**4. Publish.**
-
-```bash
-python -m videoindex.export --publish
-```
-
-This commits the `site/` folder and pushes it to GitHub. Cloudflare picks up the push and redeploys within a minute or two. You can also commit and push `site/` yourself.
-
-## Privacy: read this before publishing real footage
-
-* **The GitHub repository.** `site/` is committed to it, transcripts included. If the repository is public, anyone can read them there. Make it private on GitHub (Settings → General → Danger Zone → Change visibility). Cloudflare keeps deploying from a private repository.
-* **The website.** By default, anyone with the link can open it. To require a login, turn on **Cloudflare Access** for the Worker (Workers & Pages → video-archive → Settings → Domains & Routes → enable Access on `workers.dev`) and allow your team's email addresses. Access is free for up to 50 users.
-* The site tells search engines not to index it (`robots.txt` and `noindex` tags), but that doesn't stop a person who has the link.
-
-## Playing videos on the site (optional)
-
-By default the site shows each video's thumbnail and where the file is stored, without playback. Cloudflare can't serve files over 25 MB from the site itself, and most videos are larger. To add playback:
-
-1. Create a **Cloudflare R2** bucket and turn on its public URL. R2 is free up to 10 GB, then about $0.015 per GB per month, with no download fees.
-2. Upload the footage folder to it, keeping the same folder structure. Tools that can do this include `rclone`, the Cloudflare dashboard and Cyberduck.
-3. Export with `--video-base-url https://pub-xxxx.r2.dev` (your bucket's public URL).
-
-Video pages then show a player, and clicking a transcript line jumps to that moment. A public R2 URL can be opened by anyone who has it, so keep that in mind for private footage.
-
-## Search tips
-
-* Words are matched by their start: `harb` finds "harbor".
-* Use `"quotes"` for an exact phrase: `"new bridge"`.
-* Opening a video from a search highlights the matching transcript lines.
-* **Show → without description** lists videos that still need describing.
-* **Show → not found at last scan** lists files that were moved or deleted since they were indexed.
-
-## Scaling
-
-Tested with 2,000 videos: the export takes a few seconds, and a search downloads under 250 KB and answers in about 0.2 s. The search index is split into small pieces (by [Pagefind](https://pagefind.app)), so search speed barely changes as the library grows.
-
-The site uses about 3 files per video, and Cloudflare's free plan allows 20,000 files per site. That's roughly **6,000 videos** on the free plan, or about 30,000 on Workers Paid ($5/month, 100,000 files). The export warns you when you get close.
-
-## Files
+The tests generate small videos with FFmpeg and use a stand-in for Whisper, so they run in a few seconds.
 
 ```
-videoindex/scan.py         scanner: metadata, creation dates, thumbnails, transcripts
-videoindex/codenames.py    code-name descriptions ⇄ CSV
-videoindex/export.py       builds the static site
-videoindex/site_templates/ the website's pages, script and styles
-videoindex/app.py          optional local editor (Flask)
-videoindex/db.py           database (SQLite + full-text search)
-site/                      the generated website (committed; Cloudflare serves this)
-data/                      database, thumbnails, export settings (not committed; back it up)
-wrangler.jsonc             tells Cloudflare to serve site/
+videoarchive/
+  __main__.py   command line (serve, scan, codes, reindex)
+  config.py     settings from .env
+  db.py         SQLite schema, full-text search, code-name CSV
+  media.py      ffprobe, recording dates, thumbnails
+  transcribe.py Whisper (faster-whisper), audio decoded with FFmpeg
+  jobs.py       work queue and background worker
+  web.py        web app (Flask)
+  templates/, static/
+tests/
 ```
-
-Back up `data/`. It holds the transcripts and descriptions. If it's lost, the scan can rebuild everything except the descriptions, and those are easy to keep safe as a CSV export.

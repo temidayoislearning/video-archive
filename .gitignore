@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
-data/
-site.tmp/
-*.log
+.env
+/data/
+/library/
+.pytest_cache/

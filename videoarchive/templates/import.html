@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Import · Video Archive{% endblock %}
+{% block body %}
+<h1>Import videos</h1>
+<p class="muted">Each video is read once: its recording date, a thumbnail and{% if cfg.transcribe %} a transcript of everything said{% else %} its details (transcription is turned off){% endif %}.
+  Videos become searchable by name as soon as they're read, and by their words once the transcript is done.</p>
+
+<div class="import-grid">
+  <section class="card" id="upload-card">
+    <h2>Upload from this computer</h2>
+    <p class="small muted">Copies the files to the server's library folder. Pick a whole SD card folder to bring in everything on it.</p>
+    <label>Save into folder
+      <input id="dest" value="{{ default_folder }}" placeholder="e.g. 2025-06 Harbor shoot">
+    </label>
+    <div class="drop" id="drop" tabindex="0">
+      <p><strong>Drag videos or a folder here</strong></p>
+      <p class="small muted">or</p>
+      <div class="buttons">
+        <label class="btn">Choose files<input type="file" id="pick-files" multiple hidden
+               accept="video/*,.mts,.m2ts,.mxf,.insv,.lrv,.xml"></label>
+        <label class="btn secondary">Choose a folder<input type="file" id="pick-folder" webkitdirectory hidden></label>
+      </div>
+    </div>
+    <ul class="uploads" id="uploads" aria-live="polite"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Index a folder on the server</h2>
+    <p class="small muted">For footage that's already on the server, such as a network drive. Files stay where they are.
+      Rescanning only processes new or changed files.</p>
+    <div class="picker">
+      <div class="crumbs" id="crumbs"></div>
+      <ul class="folders" id="folders"></ul>
+    </div>
+    <button id="scan" disabled>Index this folder</button>
+    <p class="small muted">Folders available here: the library folder{% if cfg.scan_dirs %} and {{ cfg.scan_dirs|length }} scan folder{{ 's' if cfg.scan_dirs|length > 1 }}{% endif %}.
+      To add others, list them in <code>VA_SCAN_DIRS</code> in the <code>.env</code> file.</p>
+  </section>
+</div>
+
+<section>
+  <div class="queue-head">
+    <h2>Progress</h2>
+    <span class="muted small" id="counts"></span>
+    <button type="button" class="link" id="clear">Clear finished</button>
+  </div>
+  <table class="grid" id="queue">
+    <thead><tr><th>File</th><th>Status</th><th class="w-progress">Progress</th><th></th></tr></thead>
+    <tbody><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='import.js') }}"></script>{% endblock %}

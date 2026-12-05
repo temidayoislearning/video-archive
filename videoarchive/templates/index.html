@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block body %}
+<form class="search" method="get" id="search">
+  <input type="search" name="q" value="{{ q }}" autofocus aria-label="Search"
+         placeholder='Search code names, descriptions, spoken words… use "quotes" for a phrase'>
+  <button>Search</button>
+  <div class="filters">
+    <label>From <input type="date" name="from" value="{{ date_from }}"></label>
+    <label>To <input type="date" name="to" value="{{ date_to }}"></label>
+    <label>Show
+      <select name="only">
+        <option value="">all videos</option>
+        <option value="transcribed" {{ 'selected' if only=='transcribed' }}>with transcript</option>
+        <option value="undescribed" {{ 'selected' if only=='undescribed' }}>without description</option>
+        <option value="missing" {{ 'selected' if only=='missing' }}>missing from disk</option>
+      </select>
+    </label>
+    <label>Sort
+      <select name="sort">
+        {% if q %}<option value="relevance" {{ 'selected' if sort=='relevance' }}>best match</option>{% endif %}
+        <option value="date_desc" {{ 'selected' if sort=='date_desc' }}>newest recording</option>
+        <option value="date_asc" {{ 'selected' if sort=='date_asc' }}>oldest recording</option>
+        <option value="added" {{ 'selected' if sort=='added' }}>recently added</option>
+        <option value="code" {{ 'selected' if sort=='code' }}>code name</option>
+        <option value="duration" {{ 'selected' if sort=='duration' }}>longest</option>
+      </select>
+    </label>
+    {% if q or date_from or date_to or only %}<a href="{{ url_for('index') }}">Clear</a>{% endif %}
+  </div>
+</form>
+
+{% if stats.n %}
+<p class="muted summary">
+  {{ total }} {{ 'result' if q else 'video' }}{{ '' if total == 1 else 's' }}
+  <span class="sep">·</span> library: {{ stats.n }} videos, {{ stats.dur|duration }}, {{ stats.size|size }},
+  {{ stats.tx }} transcribed{% if stats.first %}, recorded {{ stats.first[:10] }} → {{ stats.last[:10] }}{% endif %}
+</p>
+{% endif %}
+
+{% if rows %}
+<ul class="results">
+{% for r in rows %}
+  {% set href = url_for('video', vid=r.id, q=q or None) %}
+  <li class="{{ 'missing' if r.missing }}">
+    <a class="thumb" href="{{ href }}" tabindex="-1" aria-hidden="true">
+      <img src="{{ url_for('thumb', vid=r.id) }}" alt="" loading="lazy" onerror="this.remove()">
+      <span class="dur">{{ r.duration_sec|duration }}</span>
+    </a>
+    <div class="info">
+      <a class="code" href="{{ href }}">{{ r.code_name }}</a>
+      {% if r.missing %}<span class="badge warn">missing from disk</span>{% endif %}
+      {% if r.transcribed_at %}<span class="badge">transcript</span>{% endif %}
+      <div class="desc">{% if r.description %}{{ r.description }}{% else %}<span class="muted">No description</span>{% endif %}</div>
+      {% if r.moments %}
+        <ul class="moments">
+        {% for m in r.moments %}
+          <li><a href="{{ url_for('video', vid=r.id, q=q, t=m.start|int) }}"><span class="ts">▶ {{ m.start|duration }}</span> {{ m.text }}</a></li>
+        {% endfor %}
+        </ul>
+      {% elif r.snip %}<div class="snip">{{ r.snip }}</div>{% endif %}
+      <div class="meta">Recorded {{ r.creation_date|date }} · {{ r.width or '?' }}×{{ r.height or '?' }} · {{ r.size_bytes|size }}</div>
+      <div class="path"><code>{{ r.path }}</code> <button type="button" class="link" data-copy="{{ r.path }}">Copy</button></div>
+    </div>
+  </li>
+{% endfor %}
+</ul>
+{% if pages > 1 %}
+<nav class="pager">
+  {% set args = request.args.to_dict() %}
+  {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a href="{{ url_for('index', **args) }}">← Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}{% set _ = args.update(page=page+1) %}<a href="{{ url_for('index', **args) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% elif not stats.n %}
+<div class="empty">
+  <h2>No videos yet</h2>
+  <p>Add some on the <a href="{{ url_for('import_page') }}">Import page</a>: upload files from this computer or an SD card, or index a folder on the server.</p>
+</div>
+{% else %}
+<div class="empty">Nothing matched.</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+// Changing a filter or sort runs the search straight away.
+document.querySelectorAll('#search select, #search input[type=date]').forEach(el =>
+  el.addEventListener('change', () => el.form.submit()));
+</script>
+{% endblock %}

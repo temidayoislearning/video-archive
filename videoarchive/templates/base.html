@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}Video Archive{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{ url_for('index') }}">Video Archive</a>
+  <nav>
+    <a href="{{ url_for('index') }}" class="{{ 'on' if request.endpoint in ('index', 'video') }}">Search</a>
+    <a href="{{ url_for('import_page') }}" class="{{ 'on' if request.endpoint == 'import_page' }}">Import
+      <span class="pill" id="queue-pill" {% if not open_jobs %}hidden{% endif %}>{{ open_jobs }}</span></a>
+    <a href="{{ url_for('codenames') }}" class="{{ 'on' if request.endpoint == 'codenames' }}">Code names</a>
+  </nav>
+</header>
+<main>
+  {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% endwith %}
+  {% block body %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='common.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
